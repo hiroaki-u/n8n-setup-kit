@@ -1,0 +1,113 @@
+version: "3"
+
+vars:
+  BACKEND_BUCKET:
+    sh: "echo ${TF_BACKEND_BUCKET}"
+
+tasks:
+  init:
+    desc: "バックエンド作成 + 全スタック terraform init"
+    cmds:
+      - ./setup-backend.sh
+      - |
+        terraform -chdir=secrets init \
+          -backend-config="bucket={{.BACKEND_BUCKET}}" \
+          -backend-config="prefix=n8n-secrets"
+      - |
+        terraform -chdir=project init \
+          -backend-config="bucket={{.BACKEND_BUCKET}}" \
+          -backend-config="prefix=n8n"
+    silent: false
+
+  plan-secrets:
+    desc: "Secrets スタックの plan"
+    cmds:
+      - terraform -chdir=secrets plan -var-file=terraform.tfvars
+    silent: false
+
+  plan-project:
+    desc: "Project スタックの plan"
+    cmds:
+      - terraform -chdir=project plan
+    silent: false
+
+  apply-secrets:
+    desc: "Secrets スタックの apply"
+    cmds:
+      - terraform -chdir=secrets apply -var-file=terraform.tfvars
+    silent: false
+
+  apply-secrets-auto:
+    desc: "Secrets スタックの apply (auto-approve)"
+    cmds:
+      - terraform -chdir=secrets apply -auto-approve -var-file=terraform.tfvars
+    silent: false
+
+  apply-project:
+    desc: "Project スタックの apply"
+    cmds:
+      - terraform -chdir=project apply
+      - |
+        # 1st apply done; discover URL and re-apply with host vars
+        URL=$(terraform -chdir=project output -raw service_url 2>/dev/null || true); \
+        if echo "$URL" | grep -E '^https?://' >/dev/null; then \
+          HOST=${URL#https://}; HOST=${HOST#http://}; \
+          echo "Discovered Cloud Run URL: $URL"; \
+          terraform -chdir=project apply \
+            -var="n8n_host=${HOST}" -var="n8n_editor_base_url=${URL}"; \
+        else \
+          echo "Cloud Run URL not yet available; skipping second apply."; \
+        fi
+    silent: false
+
+  apply-project-auto:
+    desc: "Project スタックの apply (auto-approve)"
+    cmds:
+      - terraform -chdir=project apply -auto-approve
+      - |
+        # 1st apply done; discover URL and re-apply with host vars (auto-approve)
+        URL=$(terraform -chdir=project output -raw service_url 2>/dev/null || true); \
+        if echo "$URL" | grep -E '^https?://' >/dev/null; then \
+          HOST=${URL#https://}; HOST=${HOST#http://}; \
+          echo "Discovered Cloud Run URL: $URL"; \
+          terraform -chdir=project apply -auto-approve \
+            -var="n8n_host=${HOST}" -var="n8n_editor_base_url=${URL}"; \
+        else \
+          echo "Cloud Run URL not yet available; skipping second apply."; \
+        fi
+    silent: false
+
+  auto-build:
+    desc: "init + Secrets/Project の auto-approve apply を連続実行"
+    cmds:
+      - task: init
+      - task: apply-secrets-auto
+      - task: apply-project-auto
+    silent: false
+
+  destroy-project:
+    desc: "Project スタックの destroy (auto-approve)"
+    cmds:
+      - |
+        terraform -chdir=project init -reconfigure \
+          -backend-config="bucket={{.BACKEND_BUCKET}}" \
+          -backend-config="prefix=n8n"
+      - terraform -chdir=project destroy
+    silent: false
+
+  destroy-secrets:
+    desc: "Secrets スタックの destroy (auto-approve)"
+    cmds:
+      - |
+        terraform -chdir=secrets init -reconfigure \
+          -backend-config="bucket={{.BACKEND_BUCKET}}" \
+          -backend-config="prefix=n8n-secrets"
+      - terraform -chdir=secrets destroy -var-file=terraform.tfvars
+    silent: false
+
+  destroy-all-resources:
+    desc: "Project → Secrets の順で全リソース destroy"
+    cmds:
+      - task: destroy-project
+      - task: destroy-secrets
+    silent: false

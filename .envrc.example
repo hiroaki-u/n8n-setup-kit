@@ -1,0 +1,22 @@
+# Terraform環境変数設定のサンプル
+# このファイルを .envrc にコピーして使用してください
+# direnvを使用して自動的に環境変数を設定
+
+# GCP/Terraform変数
+export PROJECT_ID="your-gcp-project-id"
+export REGION="asia-northeast1"
+export ZONE="asia-northeast1-a"
+
+# Terraform用環境変数（自動的に変数として読み込まれる）
+export TF_VAR_project_id="${PROJECT_ID}"
+export TF_VAR_region="${REGION}"
+export TF_VAR_zone="${ZONE}"
+
+# Secret Manager secret IDs (managed in .envrc)
+export TF_VAR_db_host_secret_id="n8n-db-host"
+export TF_VAR_db_user_secret_id="n8n-db-user"
+export TF_VAR_db_password_secret_id="n8n-db-password"
+export TF_VAR_encryption_key_secret_id="n8n-encryption-key"
+
+# Fixed backend bucket name (override with TF_BACKEND_BUCKET if needed)
+export TF_BACKEND_BUCKET="your-tfstate-bucket-name"
